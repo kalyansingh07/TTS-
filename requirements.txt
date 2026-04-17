@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-multipart
+PyMuPDF
+easyocr
+edge-tts
+moviepy
+Pillow
+numpy

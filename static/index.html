@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF to Video AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <div class="blob-wrapper">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+    </div>
+
+    <div class="container">
+        <header>
+            <h1>PDF to <span>Video AI</span></h1>
+            <p>Transform scanned documents into engaging kinetic typography videos.</p>
+        </header>
+
+        <div class="glass-card main-interface">
+            <form id="uploadForm">
+                
+                <div class="settings-group">
+                    <label for="voiceSelect">AI Voice</label>
+                    <select id="voiceSelect" name="voice" required>
+                        <option value="us_female">US Female (Aria)</option>
+                        <option value="us_male">US Male (Christopher)</option>
+                        <option value="uk_female">UK Female (Sonia)</option>
+                        <option value="uk_male">UK Male (Ryan)</option>
+                        <option value="au_female">Aussie Female (Natasha)</option>
+                    </select>
+                </div>
+
+                <div class="upload-zone" id="uploadZone">
+                    <input type="file" id="pdfFile" name="file" accept="application/pdf" required hidden>
+                    <div class="upload-content">
+                        <svg class="upload-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                        <p>Drag & Drop your scanned PDF here</p>
+                        <button type="button" class="btn-outline" onclick="document.getElementById('pdfFile').click()">Browse Files</button>
+                        <p id="fileName" class="file-name"></p>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn-primary" id="generateBtn">Generate Video</button>
+            </form>
+        </div>
+
+        <div class="glass-card status-panel hidden" id="statusPanel">
+            <h2>Processing</h2>
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <p id="statusText" class="status-msg">Initializing...</p>
+        </div>
+
+        <div class="glass-card results-panel hidden" id="resultsPanel">
+            <h2>Your Video is Ready! 🎉</h2>
+            <div class="video-container">
+                <video id="resultVideo" controls width="100%"></video>
+            </div>
+            
+            <div class="actions">
+                <a id="downloadVideo" class="btn-primary" download>Download Video</a>
+                <a id="downloadText" class="btn-outline" download>Download OCR Text</a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const form = document.getElementById('uploadForm');
+        const fileInput = document.getElementById('pdfFile');
+        const uploadZone = document.getElementById('uploadZone');
+        const fileNameDisplay = document.getElementById('fileName');
+        
+        const statusPanel = document.getElementById('statusPanel');
+        const progressFill = document.getElementById('progressFill');
+        const statusText = document.getElementById('statusText');
+        
+        const resultsPanel = document.getElementById('resultsPanel');
+        const resultVideo = document.getElementById('resultVideo');
+        const downloadVideoBtn = document.getElementById('downloadVideo');
+        const downloadTextBtn = document.getElementById('downloadText');
+
+        // Drag and drop handlers
+        uploadZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadZone.classList.add('dragover');
+        });
+        uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
+        uploadZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadZone.classList.remove('dragover');
+            if (e.dataTransfer.files.length) {
+                fileInput.files = e.dataTransfer.files;
+                fileNameDisplay.textContent = fileInput.files[0].name;
+            }
+        });
+
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files.length) {
+                fileNameDisplay.textContent = fileInput.files[0].name;
+            }
+        });
+
+        // Form submission
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const formData = new FormData(form);
+            
+            // Reset UI state for new job
+            statusPanel.classList.remove('hidden');
+            resultsPanel.classList.add('hidden');
+            document.querySelector('.main-interface').classList.add('blurred');
+            
+            // Clear previous errors
+            statusText.textContent = 'Initializing...';
+            statusText.classList.remove('error-text');
+            progressFill.style.width = '0%';
+            progressFill.style.backgroundColor = ''; // Reset to default gradient
+
+            
+            try {
+                // Initial upload request
+                statusText.textContent = 'Uploading...';
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.job_id) {
+                    pollStatus(data.job_id);
+                } else {
+                    throw new Error("Upload failed.");
+                }
+                
+            } catch (err) {
+                statusText.textContent = `Error: ${err.message}`;
+            }
+        });
+
+        async function pollStatus(jobId) {
+            const interval = setInterval(async () => {
+                try {
+                    const res = await fetch(`/status/${jobId}`);
+                    const data = await res.json();
+                    
+                    if (data.progress >= 0) {
+                        progressFill.style.width = `${data.progress}%`;
+                        statusText.textContent = data.status;
+                    }
+
+                    if (data.progress === 100) {
+                        clearInterval(interval);
+                        showResults(data);
+                    } else if (data.progress === -1) {
+                        clearInterval(interval);
+                        statusText.textContent = data.status;
+                        statusText.classList.add('error-text');
+                        progressFill.style.backgroundColor = '#ff4d4d';
+                    }
+                } catch(e) {
+                    // console.error(e);
+                }
+            }, 2000);
+        }
+
+        function showResults(data) {
+            statusPanel.classList.add('hidden');
+            document.querySelector('.main-interface').classList.remove('blurred');
+            resultsPanel.classList.remove('hidden');
+            
+            resultVideo.src = data.video_url;
+            downloadVideoBtn.href = data.video_url;
+            downloadTextBtn.href = data.txt_url;
+            
+            resultVideo.play();
+        }
+    </script>
+</body>
+</html>
